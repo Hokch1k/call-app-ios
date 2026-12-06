@@ -1,0 +1,80 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build IPA
+    runs-on: macos-15
+    
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+      
+    - name: Select Xcode
+      run: sudo xcode-select -s /Applications/Xcode_16.0.app/Contents/Developer
+      
+    - name: Build
+      run: |
+        cd "Звонок Влад А4"
+        xcodebuild -scheme "Звонок Влад А4" \
+          -configuration Release \
+          -archivePath build/Звонок\ Влад\ А4.xcarchive \
+          archive
+        
+    - name: Export IPA
+      run: |
+        cat > ExportOptions.plist << EOF
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>method</key>
+            <string>development</string>
+            <key>teamID</key>
+            <string>YOUR_TEAM_ID</string>
+            <key>uploadBitcode</key>
+            <false/>
+            <key>uploadSymbols</key>
+            <false/>
+        </dict>
+        </plist>
+        EOF
+        
+        xcodebuild -exportArchive \
+          -archivePath build/Звонок\ Влад\ А4.xcarchive \
+          -exportPath build \
+          -exportOptionsPlist ExportOptions.plist \
+          -allowProvisioningUpdates
+        
+    - name: Upload IPA
+      uses: actions/upload-artifact@v4
+      with:
+        name: Звонок_Влад_А4
+        path: build/Звонок\ Влад\ А4.ipa
+        
+    - name: Create Release
+      uses: softprops/action-gh-release@v2
+      if: github.ref == 'refs/heads/main'
+      with:
+        files: build/Звонок\ Влад\ А4.ipa
+        tag_name: v${{ github.run_number }}
+        name: Release ${{ github.run_number }}
+        body: |
+          ## Звонок Влад А4 для iOS
+          
+          ### Установка через LiveContainer:
+          1. Скачайте IPA файл
+          2. Откройте LiveContainer на iPhone
+          3. Добавьте IPA файл
+          4. Запустите приложение
+          
+          ### Функции:
+          - Видео-звонки персонажам
+          - Чат с AI (Kilo API)
+          - 9 персонажей
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
