@@ -79,7 +79,7 @@ struct ChatView: View {
     @State private var errorMessage = ""
     
     private let logger = Logger(subsystem: "com.call.app.ios", category: "ChatView")
-    private let model = "kilo-auto/free"
+    private let model = "nvidia/nemotron-3.5-super-vl:free"
     
     var body: some View {
         VStack {
