@@ -27,15 +27,15 @@ struct CallApp: App {
 
 struct ContentView: View {
     let characters: [CharacterModel] = [
-        CharacterModel(id: 1, name: "Тимофей Владимирович Кулямов", avatarURL: "https://avatar.iran.liara.run/public/1", ringtoneName: "timofey"),
-        CharacterModel(id: 2, name: "Глеб Вячеславович Кораблёв", avatarURL: "https://avatar.iran.liara.run/public/2", ringtoneName: "gleb"),
-        CharacterModel(id: 3, name: "Рональд Мерл Макнатт", avatarURL: "https://avatar.iran.liara.run/public/3", ringtoneName: "ronni"),
-        CharacterModel(id: 4, name: "Lucky star", avatarURL: "https://avatar.iran.liara.run/public/4", ringtoneName: "lucky"),
-        CharacterModel(id: 5, name: "A4", avatarURL: "https://avatar.iran.liara.run/public/5", ringtoneName: "a4"),
-        CharacterModel(id: 6, name: "Ильназ Ринатович Галявиев", avatarURL: "https://avatar.iran.liara.run/public/6", ringtoneName: "ilnaz"),
-        CharacterModel(id: 7, name: "Кобилджон Алиев", avatarURL: "https://avatar.iran.liara.run/public/7", ringtoneName: "kobils"),
-        CharacterModel(id: 8, name: "Пантера", avatarURL: "https://avatar.iran.liara.run/public/8", ringtoneName: "pantera"),
-        CharacterModel(id: 9, name: "Коч братан", avatarURL: "https://avatar.iran.liara.run/public/9", ringtoneName: "koch")
+        CharacterModel(id: 1, name: "Тимофей Владимирович Кулямов", avatarURL: "https://avatar.iran.liara.run/public/boy/1.jpg", ringtoneName: "timofey"),
+        CharacterModel(id: 2, name: "Глеб Вячеславович Кораблёв", avatarURL: "https://avatar.iran.liara.run/public/boy/2.jpg", ringtoneName: "gleb"),
+        CharacterModel(id: 3, name: "Рональд Мерл Макнатт", avatarURL: "https://avatar.iran.liara.run/public/boy/3.jpg", ringtoneName: "ronni"),
+        CharacterModel(id: 4, name: "Lucky star", avatarURL: "https://avatar.iran.liara.run/public/boy/4.jpg", ringtoneName: "lucky"),
+        CharacterModel(id: 5, name: "A4", avatarURL: "https://avatar.iran.liara.run/public/boy/5.jpg", ringtoneName: "a4"),
+        CharacterModel(id: 6, name: "Ильназ Ринатович Галявиев", avatarURL: "https://avatar.iran.liara.run/public/boy/6.jpg", ringtoneName: "ilnaz"),
+        CharacterModel(id: 7, name: "Кобилджон Алиев", avatarURL: "https://avatar.iran.liara.run/public/boy/7.jpg", ringtoneName: "kobils"),
+        CharacterModel(id: 8, name: "Пантера", avatarURL: "https://avatar.iran.liara.run/public/boy/8.jpg", ringtoneName: "pantera"),
+        CharacterModel(id: 9, name: "Коч братан", avatarURL: "https://avatar.iran.liara.run/public/boy/9.jpg", ringtoneName: "koch")
     ]
     
     var body: some View {
@@ -48,7 +48,7 @@ struct ContentView: View {
                                 AsyncImage(url: URL(string: character.avatarURL)) { image in
                                     image.resizable().aspectRatio(contentMode: .fill)
                                 } placeholder: {
-                                    ProgressView()
+                                    Image(systemName: "person.circle.fill").foregroundColor(.blue).font(.system(size: 40))
                                 }
                                 .frame(width: 80, height: 80)
                                 .clipShape(Circle())
@@ -88,7 +88,7 @@ struct ChatView: View {
                 AsyncImage(url: URL(string: character.avatarURL)) { image in
                     image.resizable().aspectRatio(contentMode: .fill)
                 } placeholder: {
-                    ProgressView()
+                    Image(systemName: "person.circle.fill").foregroundColor(.blue)
                 }
                 .frame(width: 50, height: 50)
                 .clipShape(Circle())
@@ -174,7 +174,7 @@ struct ChatView: View {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer free", forHTTPHeaderField: "Authorization")
+        // Не отправляем Authorization — используем бесплатный доступ
         
         let systemPrompt = "Ты \(character.name). Отвечай кратко, дружелюбно, по-русски. Максимум 2-3 предложения."
         
@@ -215,7 +215,7 @@ struct ChatView: View {
                     await MainActor.run { errorMessage = "Неверный формат ответа" }
                 }
             } else if httpResponse.statusCode == 401 {
-                await MainActor.run { errorMessage = "Требуется авторизация (401)" }
+                await MainActor.run { errorMessage = "Требуется авторизация (401). Проверьте API ключ." }
             } else if httpResponse.statusCode == 404 {
                 await MainActor.run { errorMessage = "Модель не найдена (404)" }
             } else if httpResponse.statusCode == 429 {
@@ -241,6 +241,7 @@ struct CallScreen: View {
     @State private var seconds: Int = 0
     @State private var isMuted: Bool = false
     @State private var isCameraOn: Bool = false
+    @State private var showControls: Bool = false
     
     private let logger = Logger(subsystem: "com.call.app.ios", category: "CallScreen")
     
@@ -252,7 +253,7 @@ struct CallScreen: View {
             AsyncImage(url: URL(string: character.avatarURL)) { image in
                 image.resizable().aspectRatio(contentMode: .fill)
             } placeholder: {
-                ProgressView()
+                Image(systemName: "person.circle.fill").foregroundColor(.blue).font(.system(size: 60))
             }
             .frame(width: 150, height: 150)
             .clipShape(Circle())
@@ -265,41 +266,43 @@ struct CallScreen: View {
             Spacer()
             
             // Controls
-            HStack(spacing: 48) {
-                // Mute
-                Button(action: { isMuted.toggle() }) {
-                    Image(systemName: isMuted ? "mic.slash.fill" : "mic.fill")
-                        .foregroundColor(isMuted ? .red : .white)
-                        .font(.title2)
-                        .frame(width: 60, height: 60)
-                        .background(Color.gray.opacity(0.3))
-                        .clipShape(Circle())
+            if showControls {
+                HStack(spacing: 48) {
+                    // Mute
+                    Button(action: { isMuted.toggle() }) {
+                        Image(systemName: isMuted ? "mic.slash.fill" : "mic.fill")
+                            .foregroundColor(isMuted ? .red : .white)
+                            .font(.title2)
+                            .frame(width: 60, height: 60)
+                            .background(Color.gray.opacity(0.3))
+                            .clipShape(Circle())
+                    }
+                    
+                    // Camera
+                    Button(action: { isCameraOn.toggle() }) {
+                        Image(systemName: isCameraOn ? "video.fill" : "video.slash.fill")
+                            .foregroundColor(isCameraOn ? .green : .white)
+                            .font(.title2)
+                            .frame(width: 60, height: 60)
+                            .background(Color.gray.opacity(0.3))
+                            .clipShape(Circle())
+                    }
+                    
+                    // End call
+                    Button(action: {
+                        timer?.invalidate()
+                        isInCall = false
+                    }) {
+                        Image(systemName: "phone.down.fill")
+                            .foregroundColor(.white)
+                            .font(.title2)
+                            .frame(width: 70, height: 70)
+                            .background(Color.red)
+                            .clipShape(Circle())
+                    }
                 }
-                
-                // Camera
-                Button(action: { isCameraOn.toggle() }) {
-                    Image(systemName: isCameraOn ? "video.fill" : "video.slash.fill")
-                        .foregroundColor(isCameraOn ? .green : .white)
-                        .font(.title2)
-                        .frame(width: 60, height: 60)
-                        .background(Color.gray.opacity(0.3))
-                        .clipShape(Circle())
-                }
-                
-                // End call
-                Button(action: {
-                    timer?.invalidate()
-                    isInCall = false
-                }) {
-                    Image(systemName: "phone.down.fill")
-                        .foregroundColor(.white)
-                        .font(.title2)
-                        .frame(width: 70, height: 70)
-                        .background(Color.red)
-                        .clipShape(Circle())
-                }
+                .padding(.bottom, 48)
             }
-            .padding(.bottom, 48)
         }
         .onAppear {
             callState = "Соединение..."
@@ -307,6 +310,7 @@ struct CallScreen: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 callState = "Разговор"
                 startTimer()
+                showControls = true
             }
         }
         .onDisappear {
@@ -321,5 +325,6 @@ struct CallScreen: View {
             let secs = seconds % 60
             timerText = String(format: "%02d:%02d", mins, secs)
         }
+        RunLoop.current.add(timer!, forMode: .common)
     }
 }
