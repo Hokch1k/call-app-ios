@@ -21,6 +21,7 @@ jobs:
 
     - name: Generate Valid Xcode Project
       run: |
+        brew install xcodegen
         rm -rf "Звонок Влад А4.xcodeproj"
         cat > project.yml << 'EOF'
         name: CallApp
