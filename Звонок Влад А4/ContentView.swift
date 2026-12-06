@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 
 struct Character: Identifiable, Codable {
     let id: Int
@@ -52,6 +53,10 @@ struct ChatView: View {
     @State private var messageText = ""
     @State private var messages: [String] = []
     @State private var isCalling = false
+    @State private var scrollToBottom = false
+    
+    private let logger = Logger(subsystem: "com.call.app.ios", category: "ChatView")
+    private let model = "nvidia/nemotron-350b-ultra-550b-a55b:free"
     
     var body: some View {
         VStack {
@@ -70,17 +75,31 @@ struct ChatView: View {
             }
             .padding()
             
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(messages.indices, id: \.self) { i in
-                        Text(messages[i])
-                            .padding()
-                            .background(messages[i].hasPrefix("Вы:") ? Color.blue.opacity(0.3) : Color.gray.opacity(0.2))
-                            .cornerRadius(12)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
+                            Text(message)
+                                .id(index)
+                                .padding()
+                                .background(message.hasPrefix("Вы:") ? Color.blue.opacity(0.3) : Color.gray.opacity(0.2))
+                                .cornerRadius(12)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .onChange(of: messages) { _, _ in
+                        scrollToBottom = true
+                    }
+                    .onChange(of: scrollToBottom) { _, newValue in
+                        if newValue, let lastIndex = messages.indices.last {
+                            withAnimation {
+                                proxy.scrollTo(lastIndex, anchor: .bottom)
+                            }
+                            scrollToBottom = false
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
             }
             
             HStack {
@@ -103,9 +122,11 @@ struct ChatView: View {
     
     func sendMessage() {
         guard !messageText.isEmpty else { return }
-        messages.append("Вы: \(messageText)")
         let userMessage = messageText
         messageText = ""
+        
+        logger.info("Sending message: \(userMessage)")
+        messages.append("Вы: \(userMessage)")
         
         Task {
             await callAPI(userMessage: userMessage)
@@ -113,7 +134,11 @@ struct ChatView: View {
     }
     
     func callAPI(userMessage: String) async {
-        guard let url = URL(string: "https://ai-gateway.kilo.ai/api/v1/chat/completions") else { return }
+        logger.info("Calling API with model: \(model)")
+        guard let url = URL(string: "https://ai-gateway.kilo.ai/api/v1/chat/completions") else {
+            logger.error("Invalid URL")
+            return
+        }
         
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -127,7 +152,7 @@ struct ChatView: View {
         ]
         
         let body: [String: Any] = [
-            "model": "kilo-auto/free",
+            "model": model,
             "messages": messagesArray,
             "max_tokens": 150
         ]
@@ -136,26 +161,43 @@ struct ChatView: View {
         
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            guard let httpResponse = response as? HTTPURLResponse else {
                 await MainActor.run {
                     messages.append("Ошибка API")
                 }
                 return
             }
             
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let choices = json["choices"] as? [[String: Any]],
-               let firstChoice = choices.first,
-               let message = firstChoice["message"] as? [String: Any],
-               let content = message["content"] as? String {
-                await MainActor.run {
-                    messages.append("\(character.name): \(content)")
+            logger.info("Response status: \(httpResponse.statusCode)")
+            
+            if httpResponse.statusCode == 200 {
+                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let choices = json["choices"] as? [[String: Any]],
+                   let firstChoice = choices.first,
+                   let message = firstChoice["message"] as? [String: Any],
+                   let content = message["content"] as? String {
+                    logger.info("Response received: \(content.prefix(50))...")
+                    await MainActor.run {
+                        messages.append("\(character.name): \(content)")
+                        scrollToBottom = true
+                    }
                 }
+            } else if httpResponse.statusCode == 429 {
+                await MainActor.run {
+                    messages.append("Модель перегружена. Попробуйте позже.")
+                }
+                logger.warning("Rate limited")
+            } else {
+                await MainActor.run {
+                    messages.append("Ошибка API: \(httpResponse.statusCode)")
+                }
+                logger.error("HTTP error: \(httpResponse.statusCode)")
             }
         } catch {
             await MainActor.run {
                 messages.append("Ошибка: \(error.localizedDescription)")
             }
+            logger.error("Network error: \(error.localizedDescription)")
         }
     }
 }
