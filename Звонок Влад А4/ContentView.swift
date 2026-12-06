@@ -1,23 +1,41 @@
 import SwiftUI
 import os
+import AVFoundation
+import Combine
 
-struct Character: Identifiable, Codable {
+// MARK: - Models
+
+struct CharacterModel: Identifiable, Codable {
     let id: Int
     let name: String
-    let avatarName: String
+    let avatarURL: String
+    let ringtoneName: String
 }
 
+// MARK: - Main App
+
+@main
+struct CallApp: App {
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+        }
+    }
+}
+
+// MARK: - Content View
+
 struct ContentView: View {
-    let characters: [Character] = [
-        Character(id: 1, name: "Тимофей Владимирович Кулямов", avatarName: "timofey"),
-        Character(id: 2, name: "Глеб Вячеславович Кораблёв", avatarName: "gleb"),
-        Character(id: 3, name: "Рональд Мерл Макнатт", avatarName: "ronni"),
-        Character(id: 4, name: "Lucky star", avatarName: "pupue"),
-        Character(id: 5, name: "A4", avatarName: "a4"),
-        Character(id: 6, name: "Ильназ Ринатович Галявиев", avatarName: "koch"),
-        Character(id: 7, name: "Кобилджон Алиев", avatarName: "golda"),
-        Character(id: 8, name: "Пантера", avatarName: "pantera"),
-        Character(id: 9, name: "Коч братан", avatarName: "kocha")
+    let characters: [CharacterModel] = [
+        CharacterModel(id: 1, name: "Тимофей Владимирович Кулямов", avatarURL: "https://avatar.iran.liara.run/public/1", ringtoneName: "timofey"),
+        CharacterModel(id: 2, name: "Глеб Вячеславович Кораблёв", avatarURL: "https://avatar.iran.liara.run/public/2", ringtoneName: "gleb"),
+        CharacterModel(id: 3, name: "Рональд Мерл Макнатт", avatarURL: "https://avatar.iran.liara.run/public/3", ringtoneName: "ronni"),
+        CharacterModel(id: 4, name: "Lucky star", avatarURL: "https://avatar.iran.liara.run/public/4", ringtoneName: "lucky"),
+        CharacterModel(id: 5, name: "A4", avatarURL: "https://avatar.iran.liara.run/public/5", ringtoneName: "a4"),
+        CharacterModel(id: 6, name: "Ильназ Ринатович Галявиев", avatarURL: "https://avatar.iran.liara.run/public/6", ringtoneName: "ilnaz"),
+        CharacterModel(id: 7, name: "Кобилджон Алиев", avatarURL: "https://avatar.iran.liara.run/public/7", ringtoneName: "kobils"),
+        CharacterModel(id: 8, name: "Пантера", avatarURL: "https://avatar.iran.liara.run/public/8", ringtoneName: "pantera"),
+        CharacterModel(id: 9, name: "Коч братан", avatarURL: "https://avatar.iran.liara.run/public/9", ringtoneName: "koch")
     ]
     
     var body: some View {
@@ -27,13 +45,14 @@ struct ContentView: View {
                     ForEach(characters) { character in
                         NavigationLink(destination: ChatView(character: character)) {
                             VStack {
-                                Image(systemName: "person.circle.fill")
-                                    .resizable()
-                                    .frame(width: 80, height: 80)
-                                    .foregroundColor(.blue)
-                                Text(character.name)
-                                    .font(.caption)
-                                    .multilineTextAlignment(.center)
+                                AsyncImage(url: URL(string: character.avatarURL)) { image in
+                                    image.resizable().aspectRatio(contentMode: .fill)
+                                } placeholder: {
+                                    ProgressView()
+                                }
+                                .frame(width: 80, height: 80)
+                                .clipShape(Circle())
+                                Text(character.name).font(.caption).multilineTextAlignment(.center)
                             }
                             .padding()
                             .background(Color.gray.opacity(0.2))
@@ -48,33 +67,43 @@ struct ContentView: View {
     }
 }
 
+// MARK: - Chat View
+
 struct ChatView: View {
-    let character: Character
+    let character: CharacterModel
     @State private var messageText = ""
     @State private var messages: [String] = []
     @State private var isCalling = false
+    @State private var isInCall = false
     @State private var scrollToBottom = false
+    @State private var errorMessage = ""
     
     private let logger = Logger(subsystem: "com.call.app.ios", category: "ChatView")
-    private let model = "nvidia/nemotron-350b-ultra-550b-a55b:free"
+    private let model = "kilo-auto/free"
     
     var body: some View {
         VStack {
+            // Header with avatar and call button
             HStack {
-                Image(systemName: "person.circle.fill")
-                    .resizable()
-                    .frame(width: 60, height: 60)
-                    .foregroundColor(.blue)
-                Text(character.name)
-                    .font(.headline)
-                Spacer()
-                Button(action: { isCalling = true }) {
-                    Image(systemName: "phone.fill")
-                        .foregroundColor(.green)
+                AsyncImage(url: URL(string: character.avatarURL)) { image in
+                    image.resizable().aspectRatio(contentMode: .fill)
+                } placeholder: {
+                    ProgressView()
                 }
+                .frame(width: 50, height: 50)
+                .clipShape(Circle())
+                
+                Text(character.name).font(.headline).lineLimit(1)
+                Spacer()
+                
+                Button(action: { isCalling = true }) {
+                    Image(systemName: "phone.fill").foregroundColor(.green).font(.title2)
+                }
+                .disabled(isInCall)
             }
             .padding()
             
+            // Messages
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -84,6 +113,9 @@ struct ChatView: View {
                                 .padding()
                                 .background(message.hasPrefix("Вы:") ? Color.blue.opacity(0.3) : Color.gray.opacity(0.2))
                                 .cornerRadius(12)
+                        }
+                        if !errorMessage.isEmpty {
+                            Text("⚠️ \(errorMessage)").foregroundColor(.red).padding()
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -102,21 +134,18 @@ struct ChatView: View {
                 }
             }
             
+            // Input
             HStack {
                 TextField("Введите сообщение", text: $messageText)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
                 Button(action: sendMessage) {
-                    Text("Отправить")
-                        .foregroundColor(.blue)
+                    Text("Отправить").foregroundColor(.blue)
                 }
             }
             .padding()
         }
-        .alert("Видео-звонок", isPresented: $isCalling) {
-            Button("Принять", role: .none) { }
-            Button("Отклонить", role: .cancel) { }
-        } message: {
-            Text("Входящий вызов от \(character.name)")
+        .sheet(isPresented: $isCalling) {
+            CallScreen(character: character, isInCall: $isInCall)
         }
     }
     
@@ -124,6 +153,7 @@ struct ChatView: View {
         guard !messageText.isEmpty else { return }
         let userMessage = messageText
         messageText = ""
+        errorMessage = ""
         
         logger.info("Sending message: \(userMessage)")
         messages.append("Вы: \(userMessage)")
@@ -135,14 +165,16 @@ struct ChatView: View {
     
     func callAPI(userMessage: String) async {
         logger.info("Calling API with model: \(model)")
+        
         guard let url = URL(string: "https://ai-gateway.kilo.ai/api/v1/chat/completions") else {
-            logger.error("Invalid URL")
+            await MainActor.run { errorMessage = "Неверный URL" }
             return
         }
         
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer free", forHTTPHeaderField: "Authorization")
         
         let systemPrompt = "Ты \(character.name). Отвечай кратко, дружелюбно, по-русски. Максимум 2-3 предложения."
         
@@ -162,9 +194,7 @@ struct ChatView: View {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let httpResponse = response as? HTTPURLResponse else {
-                await MainActor.run {
-                    messages.append("Ошибка API")
-                }
+                await MainActor.run { errorMessage = "Нет ответа от сервера" }
                 return
             }
             
@@ -181,32 +211,115 @@ struct ChatView: View {
                         messages.append("\(character.name): \(content)")
                         scrollToBottom = true
                     }
+                } else {
+                    await MainActor.run { errorMessage = "Неверный формат ответа" }
                 }
+            } else if httpResponse.statusCode == 401 {
+                await MainActor.run { errorMessage = "Требуется авторизация (401)" }
+            } else if httpResponse.statusCode == 404 {
+                await MainActor.run { errorMessage = "Модель не найдена (404)" }
             } else if httpResponse.statusCode == 429 {
-                await MainActor.run {
-                    messages.append("Модель перегружена. Попробуйте позже.")
-                }
-                logger.warning("Rate limited")
+                await MainActor.run { errorMessage = "Модель перегружена. Попробуйте позже." }
             } else {
-                await MainActor.run {
-                    messages.append("Ошибка API: \(httpResponse.statusCode)")
-                }
-                logger.error("HTTP error: \(httpResponse.statusCode)")
+                await MainActor.run { errorMessage = "Ошибка API: \(httpResponse.statusCode)" }
             }
         } catch {
-            await MainActor.run {
-                messages.append("Ошибка: \(error.localizedDescription)")
-            }
+            await MainActor.run { errorMessage = "Ошибка сети: \(error.localizedDescription)" }
             logger.error("Network error: \(error.localizedDescription)")
         }
     }
 }
 
-@main
-struct CallApp: App {
-    var body: some Scene {
-        WindowGroup {
-            ContentView()
+// MARK: - Call Screen
+
+struct CallScreen: View {
+    let character: CharacterModel
+    @Binding var isInCall: Bool
+    @State private var callState: String = "Вызов..."
+    @State private var timerText: String = "00:00"
+    @State private var timer: Timer?
+    @State private var seconds: Int = 0
+    @State private var isMuted: Bool = false
+    @State private var isCameraOn: Bool = false
+    
+    private let logger = Logger(subsystem: "com.call.app.ios", category: "CallScreen")
+    
+    var body: some View {
+        VStack(spacing: 32) {
+            Spacer()
+            
+            // Avatar
+            AsyncImage(url: URL(string: character.avatarURL)) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                ProgressView()
+            }
+            .frame(width: 150, height: 150)
+            .clipShape(Circle())
+            .shadow(radius: 10)
+            
+            Text(character.name).font(.title).fontWeight(.bold)
+            Text(callState).font(.headline).foregroundColor(.gray)
+            Text(timerText).font(.title2).monospacedDigit()
+            
+            Spacer()
+            
+            // Controls
+            HStack(spacing: 48) {
+                // Mute
+                Button(action: { isMuted.toggle() }) {
+                    Image(systemName: isMuted ? "mic.slash.fill" : "mic.fill")
+                        .foregroundColor(isMuted ? .red : .white)
+                        .font(.title2)
+                        .frame(width: 60, height: 60)
+                        .background(Color.gray.opacity(0.3))
+                        .clipShape(Circle())
+                }
+                
+                // Camera
+                Button(action: { isCameraOn.toggle() }) {
+                    Image(systemName: isCameraOn ? "video.fill" : "video.slash.fill")
+                        .foregroundColor(isCameraOn ? .green : .white)
+                        .font(.title2)
+                        .frame(width: 60, height: 60)
+                        .background(Color.gray.opacity(0.3))
+                        .clipShape(Circle())
+                }
+                
+                // End call
+                Button(action: {
+                    timer?.invalidate()
+                    isInCall = false
+                }) {
+                    Image(systemName: "phone.down.fill")
+                        .foregroundColor(.white)
+                        .font(.title2)
+                        .frame(width: 70, height: 70)
+                        .background(Color.red)
+                        .clipShape(Circle())
+                }
+            }
+            .padding(.bottom, 48)
+        }
+        .onAppear {
+            callState = "Соединение..."
+            
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                callState = "Разговор"
+                startTimer()
+            }
+        }
+        .onDisappear {
+            timer?.invalidate()
+        }
+    }
+    
+    func startTimer() {
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
+            seconds += 1
+            let mins = seconds / 60
+            let secs = seconds % 60
+            timerText = String(format: "%02d:%02d", mins, secs)
         }
     }
 }
