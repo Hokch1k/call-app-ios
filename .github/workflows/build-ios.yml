@@ -19,9 +19,40 @@ jobs:
     - name: Select Xcode
       run: sudo xcode-select -s /Applications/Xcode_16.0.app/Contents/Developer
 
+    - name: Generate Valid Xcode Project
+      run: |
+        rm -rf "Звонок Влад А4.xcodeproj"
+        cat > project.yml << 'EOF'
+        name: CallApp
+        options:
+          bundleIdPrefix: com.hokch1k
+          deploymentTarget:
+            iOS: "18.0"
+        targets:
+          CallApp:
+            type: application
+            platform: iOS
+            sources:
+              - path: "Звонок Влад А4"
+            settings:
+              base:
+                PRODUCT_BUNDLE_IDENTIFIER: com.hokch1k.callapp
+                GENERATE_INFOPLIST_FILE: YES
+                INFOPLIST_KEY_CFBundleDisplayName: "Звонок Влад А4"
+                INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
+                INFOPLIST_KEY_NSCameraUsageDescription: "Доступ к камере для видеозвонков"
+                INFOPLIST_KEY_NSMicrophoneUsageDescription: "Доступ к микрофону для звонков"
+                CODE_SIGNING_ALLOWED: NO
+                CODE_SIGNING_REQUIRED: NO
+                CODE_SIGN_IDENTITY: ""
+        EOF
+        xcodegen generate
+
     - name: Build Unsigned App
       run: |
-        xcodebuild -scheme "Звонок Влад А4" \
+        xcodebuild -project CallApp.xcodeproj \
+          -scheme CallApp \
           -sdk iphoneos \
           -configuration Release \
           -derivedDataPath build \
